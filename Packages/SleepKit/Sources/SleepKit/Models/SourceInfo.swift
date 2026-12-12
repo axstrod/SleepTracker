@@ -44,6 +44,18 @@ public struct SourceInfo: Codable, Sendable, Hashable {
         return name.localizedCaseInsensitiveContains("watch") && (bundleIdentifier?.hasPrefix("com.apple") ?? true)
     }
 
+    /// Two records come from the same source when name, bundle and provenance match. The hardware
+    /// identifier is descriptive only: exports omit it on some records, and it must not split a night.
+    public static func == (lhs: SourceInfo, rhs: SourceInfo) -> Bool {
+        lhs.name == rhs.name && lhs.bundleIdentifier == rhs.bundleIdentifier && lhs.provenance == rhs.provenance
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(bundleIdentifier)
+        hasher.combine(provenance)
+    }
+
     public static let iPhoneEstimate = SourceInfo(
         name: "This iPhone (estimated)",
         bundleIdentifier: "local.sleeptracker.estimate",

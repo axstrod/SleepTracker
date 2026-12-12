@@ -17,7 +17,8 @@ public enum CircularTime {
         guard hypot(s, c) / Double(minutes.count) > 1e-9 else { return nil }
         var angle = atan2(s, c)
         if angle < 0 { angle += 2 * .pi }
-        return angle / (2 * .pi) * minutesPerDay
+        let minutes = angle / (2 * .pi) * minutesPerDay
+        return minutes >= minutesPerDay - 1e-9 ? 0 : minutes
     }
 
     /// Circular standard deviation in minutes. Nil for fewer than two values.

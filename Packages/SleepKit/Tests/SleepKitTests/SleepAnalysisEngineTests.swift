@@ -176,3 +176,13 @@ final class SleepAnalysisEngineTests: XCTestCase {
         XCTAssertEqual(IntervalMath.coveredDuration(u), 160)
     }
 }
+
+final class SourceIdentityTests: XCTestCase {
+    func testHardwareIdentifierDoesNotSplitASource() {
+        let a = SourceInfo(name: "Watch", bundleIdentifier: nil, productType: "Watch7,1", provenance: .healthExport)
+        let b = SourceInfo(name: "Watch", bundleIdentifier: nil, productType: nil, provenance: .healthExport)
+        XCTAssertEqual(a, b)
+        XCTAssertEqual(Set([a, b]).count, 1)
+        XCTAssertNotEqual(a, SourceInfo(name: "Watch", productType: "Watch7,1", provenance: .healthKit))
+    }
+}

@@ -53,7 +53,7 @@ final class HistoryTrendInsightTests: XCTestCase {
 
     func testTrendSeriesAndWeeklyBuckets() {
         var sleep: [SleepSample] = []
-        for d in 1...28 { sleep.append(TestData.sample(TestData.date(2026, 2, d, 23, calendar: cal), minutes: Double(360 + d), .core)) }
+        for d in 1...28 { sleep.append(TestData.sample(TestData.date(2026, 2, d, 23, calendar: cal), minutes: Double(360 + d), .asleepUnspecified, TestData.coros)) }
         let records = builder().build(sleepSamples: sleep, metricSamples: [], schedule: .default)
         let trends = TrendEngine(calendar: cal)
         let end = TestData.date(2026, 3, 1, 9, calendar: cal)
