@@ -30,7 +30,8 @@ final class ExtrasTests: XCTestCase {
     // MARK: SRI
 
     func testPerfectlyRegularSleepScoresNear100() throws {
-        let r = records((1...10).map { ($0, 23, 0, 8) })
+        // April avoids the March DST change, which genuinely shifts sleep by an hour of elapsed time.
+        let r = records((1...10).map { ($0, 23, 0, 8) }, month: 4)
         let sri = try XCTUnwrap(SleepHealthMetrics(calendar: cal).sleepRegularityIndex(nights: r.map(\.night)))
         XCTAssertGreaterThan(sri.value, 99)
         XCTAssertGreaterThanOrEqual(sri.dayPairs, 5)
@@ -50,14 +51,14 @@ final class ExtrasTests: XCTestCase {
     // MARK: Weekend shift
 
     func testWeekendShift() throws {
-        // March 2026: the 7th is a Saturday, 8th Sunday. Nights ending Mon–Fri vs Sat/Sun.
+        // April 2026 (no DST change). Nights ending Mon–Fri vs Sat/Sun.
         var nights: [(Int, Int, Int, Double)] = []
         for d in 1...7 {
-            let wakeWeekday = cal.component(.weekday, from: TestData.date(2026, 3, d + 1, 8, calendar: cal))
+            let wakeWeekday = cal.component(.weekday, from: TestData.date(2026, 4, d + 1, 8, calendar: cal))
             let weekend = wakeWeekday == 1 || wakeWeekday == 7
             nights.append(weekend ? (d + 1, 1, 0, 8) : (d, 23, 0, 8))
         }
-        let shift = try XCTUnwrap(SleepHealthMetrics(calendar: cal).weekendShift(records: records(nights)))
+        let shift = try XCTUnwrap(SleepHealthMetrics(calendar: cal).weekendShift(records: records(nights, month: 4)))
         XCTAssertEqual(shift.shiftMinutes, 120, accuracy: 1)
         XCTAssertEqual(shift.weekendNights, 2)
     }
