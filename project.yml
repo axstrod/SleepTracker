@@ -24,7 +24,12 @@ targets:
     dependencies:
       - package: SleepKit
     entitlements:
+      # XcodeGen writes this file from the properties below on every `xcodegen generate`.
       path: SleepTracker/Resources/SleepTracker.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.developer.healthkit.background-delivery: true
     info:
       path: SleepTracker/Resources/Info.plist
       properties:
