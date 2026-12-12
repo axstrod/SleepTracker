@@ -12,6 +12,8 @@ struct SleepTrackerApp: App {
     private let startupError: String?
 
     init() {
+        // Create Application Support (where SwiftData keeps its store) with the right protection first.
+        DataProtection.apply()
         let preferences = AppPreferences()
         var container: ModelContainer?
         var startupError: String?
@@ -29,7 +31,6 @@ struct SleepTrackerApp: App {
         _recorder = State(initialValue: SleepSessionRecorder(store: store))
         self.container = container
         self.startupError = startupError
-        DataProtection.apply()
     }
 
     var body: some Scene {
