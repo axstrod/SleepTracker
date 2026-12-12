@@ -7,7 +7,7 @@ import SleepKit
 @ModelActor
 actor SampleStore {
     static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema([StoredSleepSample.self, StoredMetricSample.self, StoredRecordingSession.self, StoredSchedule.self])
+        let schema = Schema([StoredSleepSample.self, StoredMetricSample.self, StoredRecordingSession.self, StoredSchedule.self, StoredTagLog.self, StoredWorkout.self])
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
         return try ModelContainer(for: schema, configurations: [configuration])
     }
@@ -65,6 +65,8 @@ actor SampleStore {
         try modelContext.delete(model: StoredMetricSample.self)
         try modelContext.delete(model: StoredRecordingSession.self)
         try modelContext.delete(model: StoredSchedule.self)
+        try modelContext.delete(model: StoredTagLog.self)
+        try modelContext.delete(model: StoredWorkout.self)
         try modelContext.save()
     }
 
@@ -87,6 +89,32 @@ actor SampleStore {
         let data = try JSONEncoder().encode(schedule)
         modelContext.insert(StoredSchedule(key: "main", data: data))
         try modelContext.save()
+    }
+
+    // MARK: Tags and workouts
+
+    func tagLogs() throws -> [NightID: Set<String>] {
+        var result: [NightID: Set<String>] = [:]
+        for log in try modelContext.fetch(FetchDescriptor<StoredTagLog>()) {
+            result[NightID(wakeDay: log.wakeDay)] = Set(log.tags)
+        }
+        return result
+    }
+
+    func setTags(_ tags: Set<String>, for night: NightID) throws {
+        let day = night.wakeDay
+        try modelContext.delete(model: StoredTagLog.self, where: #Predicate { $0.wakeDay == day })
+        if !tags.isEmpty { modelContext.insert(StoredTagLog(wakeDay: day, tags: tags.sorted())) }
+        try modelContext.save()
+    }
+
+    func upsert(workouts: [WorkoutRecord]) throws {
+        for w in workouts { modelContext.insert(StoredWorkout(w)) }
+        try modelContext.save()
+    }
+
+    func allWorkouts() throws -> [WorkoutRecord] {
+        try modelContext.fetch(FetchDescriptor<StoredWorkout>(sortBy: [SortDescriptor(\.start)])).map(\.value)
     }
 
     // MARK: Recording sessions

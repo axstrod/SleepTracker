@@ -17,6 +17,8 @@ public struct HealthExportResult: Sendable {
     public var newestSleepRecord: Date?
     /// Lines that looked like records but could not be read (bad dates or values).
     public var unreadableRecords: Int
+    /// Workouts in the file (after the cut-off), used for automatic habit tags.
+    public var workouts: [WorkoutRecord] = []
 }
 
 public enum HealthExportError: Error, LocalizedError, Sendable {
@@ -75,9 +77,11 @@ public enum HealthExportParser {
         var newestSleep: Date?
         var unreadable = 0
         var sawHealthData = false
+        var workouts: [WorkoutRecord] = []
         let formatter: DateFormatter
 
         static let recordMarker = Data("<Record ".utf8)
+        static let workoutMarker = Data("<Workout ".utf8)
         static let healthDataMarker = Data("<HealthData".utf8)
         static let sleepToken = Data("HKCategoryTypeIdentifierSleepAnalysis".utf8)
         static let metricTokens: [(Data, MetricKind)] = [
@@ -109,6 +113,7 @@ public enum HealthExportParser {
 
         mutating func handleLine(_ line: Data) {
             if !sawHealthData, line.range(of: Self.healthDataMarker) != nil { sawHealthData = true }
+            if line.range(of: Self.workoutMarker) != nil { handleWorkout(line); return }
             guard line.range(of: Self.recordMarker) != nil else { return }
             recordsScanned += 1
             if recordsScanned % 100_000 == 0 { progress?(recordsScanned) }
@@ -146,6 +151,16 @@ public enum HealthExportParser {
             }
         }
 
+        mutating func handleWorkout(_ line: Data) {
+            guard let text = String(data: line, encoding: .utf8) else { return }
+            let a = HealthExportParser.attributes(in: text)
+            guard let s = a["startDate"].flatMap(formatter.date(from:)), let e = a["endDate"].flatMap(formatter.date(from:)) else { return }
+            if let since, e < since { return }
+            let activity = (a["workoutActivityType"] ?? "other").replacingOccurrences(of: "HKWorkoutActivityType", with: "")
+            let source = a["sourceName"] ?? "Unknown source"
+            workouts.append(WorkoutRecord(id: "export|workout|\(source)|\(s.timeIntervalSinceReferenceDate)", start: s, end: e, activity: activity, sourceName: source))
+        }
+
         func finish() throws -> HealthExportResult {
             guard sawHealthData || recordsScanned > 0 else { throw HealthExportError.notAHealthExport }
             let (kept, dropped) = HealthExportParser.keepMetricsNearSleep(metrics, sleep: sleep)
@@ -153,7 +168,8 @@ public enum HealthExportParser {
                 sleepSamples: sleep, metricSamples: kept,
                 recordsScanned: recordsScanned, recordsBeforeCutoff: beforeCutoff, metricsOutsideSleep: dropped,
                 sleepRecordsInFile: sleepInFile, sleepSources: sleepSources, newestSleepRecord: newestSleep,
-                unreadableRecords: unreadable
+                unreadableRecords: unreadable,
+                workouts: workouts
             )
         }
     }

@@ -61,6 +61,18 @@ final class AppPreferences {
     var microphoneMonitoring: Bool { didSet { defaults.set(microphoneMonitoring, forKey: Keys.microphone) } }
     /// Awake periods shorter than this are not counted as awakenings.
     var minimumAwakeningMinutes: Double { didSet { defaults.set(minimumAwakeningMinutes, forKey: Keys.awakening) } }
+    /// Detect snoring and coughs with on-device sound recognition (needs sound monitoring).
+    var recognizeSounds: Bool { didSet { defaults.set(recognizeSounds, forKey: Keys.recognize) } }
+    var smartAlarmEnabled: Bool { didSet { defaults.set(smartAlarmEnabled, forKey: Keys.smartAlarm) } }
+    /// Latest wake time, minutes after midnight.
+    var smartAlarmEndMinutes: Int { didSet { defaults.set(smartAlarmEndMinutes, forKey: Keys.smartEnd) } }
+    var smartAlarmWindowMinutes: Int { didSet { defaults.set(smartAlarmWindowMinutes, forKey: Keys.smartWindow) } }
+    /// Tags the user created, in addition to the built-in ones.
+    var customTags: [HabitTag] {
+        didSet { defaults.set(try? JSONEncoder().encode(customTags), forKey: Keys.customTags) }
+    }
+
+    var allTags: [HabitTag] { HabitTag.builtIn + customTags }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -71,6 +83,11 @@ final class AppPreferences {
             ?? (Locale.current.measurementSystem == .us ? .fahrenheit : .celsius)
         microphoneMonitoring = defaults.bool(forKey: Keys.microphone)
         minimumAwakeningMinutes = defaults.object(forKey: Keys.awakening) as? Double ?? 1
+        recognizeSounds = defaults.object(forKey: Keys.recognize) as? Bool ?? true
+        smartAlarmEnabled = defaults.bool(forKey: Keys.smartAlarm)
+        smartAlarmEndMinutes = defaults.object(forKey: Keys.smartEnd) as? Int ?? 7 * 60
+        smartAlarmWindowMinutes = defaults.object(forKey: Keys.smartWindow) as? Int ?? 30
+        customTags = defaults.data(forKey: Keys.customTags).flatMap { try? JSONDecoder().decode([HabitTag].self, from: $0) } ?? []
     }
 
     private enum Keys {
@@ -80,6 +97,11 @@ final class AppPreferences {
         static let temperature = "temperatureUnit"
         static let microphone = "microphoneMonitoring"
         static let awakening = "minimumAwakeningMinutes"
+        static let recognize = "recognizeSounds"
+        static let smartAlarm = "smartAlarmEnabled"
+        static let smartEnd = "smartAlarmEndMinutes"
+        static let smartWindow = "smartAlarmWindowMinutes"
+        static let customTags = "customTags"
     }
 }
 
@@ -105,7 +127,13 @@ enum SyncState {
         set { UserDefaults.standard.set(newValue, forKey: lastSyncKey) }
     }
 
+    static var workoutsSyncedUntil: Date? {
+        get { UserDefaults.standard.object(forKey: "healthKitWorkoutsUntil") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "healthKitWorkoutsUntil") }
+    }
+
     static func reset() {
+        UserDefaults.standard.removeObject(forKey: "healthKitWorkoutsUntil")
         UserDefaults.standard.removeObject(forKey: anchorKey)
         UserDefaults.standard.removeObject(forKey: fetchedKey)
         UserDefaults.standard.removeObject(forKey: lastSyncKey)

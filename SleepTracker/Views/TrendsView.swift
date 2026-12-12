@@ -6,6 +6,7 @@ struct TrendsView: View {
     @Environment(SleepDataStore.self) private var store
     @Environment(AppPreferences.self) private var preferences
     @State private var model = TrendsViewModel()
+    @State private var showingReport = false
 
     var body: some View {
         NavigationStack {
@@ -38,12 +39,21 @@ struct TrendsView: View {
                             }
                         }
                         ComparisonsCard(comparisons: model.comparisons(store.records))
+                        SleepHealthCard()
+                        CorrelationsCard()
                     }
                 }
                 .padding()
             }
             .screenBackground()
             .navigationTitle("Trends")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingReport = true } label: { Label("Weekly Report", systemImage: "doc.richtext") }
+                        .disabled(store.records.isEmpty)
+                }
+            }
+            .sheet(isPresented: $showingReport) { WeeklyReportView() }
         }
     }
 

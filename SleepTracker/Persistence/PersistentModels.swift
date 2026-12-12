@@ -100,6 +100,38 @@ final class StoredSchedule {
     }
 }
 
+/// Habit tags logged for one night, keyed by the night's wake day.
+@Model
+final class StoredTagLog {
+    @Attribute(.unique) var wakeDay: Date
+    var tags: [String]
+
+    init(wakeDay: Date, tags: [String]) {
+        self.wakeDay = wakeDay
+        self.tags = tags
+    }
+}
+
+/// A workout from Apple Health (live or export), used for automatic tags.
+@Model
+final class StoredWorkout {
+    @Attribute(.unique) var uid: String
+    var start: Date
+    var end: Date
+    var activity: String
+    var sourceName: String
+
+    init(_ w: WorkoutRecord) {
+        uid = w.id
+        start = w.start
+        end = w.end
+        activity = w.activity
+        sourceName = w.sourceName
+    }
+
+    var value: WorkoutRecord { WorkoutRecord(id: uid, start: start, end: end, activity: activity, sourceName: sourceName) }
+}
+
 enum RecordingState: String, Codable, Sendable {
     case recording, finished, interrupted
 }

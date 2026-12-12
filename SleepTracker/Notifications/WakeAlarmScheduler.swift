@@ -58,6 +58,32 @@ enum WakeAlarmScheduler {
         storedIDs = ids
     }
 
+    /// Schedules a single alarm at `date` (used by the smart alarm). Returns its id, or nil if alarms aren't allowed.
+    static func scheduleOneOff(at date: Date, title: LocalizedStringResource = "Good morning") async -> UUID? {
+        let manager = AlarmManager.shared
+        if manager.authorizationState == .notDetermined {
+            _ = try? await manager.requestAuthorization()
+        }
+        guard manager.authorizationState == .authorized else { return nil }
+        let alert = AlarmPresentation.Alert(
+            title: title,
+            stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "sun.max.fill")
+        )
+        let attributes = AlarmAttributes<WakeAlarmMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: Color.indigo)
+        let configuration = AlarmManager.AlarmConfiguration<WakeAlarmMetadata>.alarm(schedule: .fixed(date), attributes: attributes)
+        let id = UUID()
+        do {
+            _ = try await manager.schedule(id: id, configuration: configuration)
+            return id
+        } catch {
+            return nil
+        }
+    }
+
+    static func cancel(_ id: UUID) {
+        try? AlarmManager.shared.cancel(id: id)
+    }
+
     private static var storedIDs: [UUID] {
         get { (UserDefaults.standard.stringArray(forKey: idsKey) ?? []).compactMap(UUID.init(uuidString:)) }
         set { UserDefaults.standard.set(newValue.map(\.uuidString), forKey: idsKey) }

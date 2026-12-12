@@ -72,6 +72,8 @@ final class ImportAndEstimationTests: XCTestCase {
          <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="COROS" unit="count/min" startDate="2026-03-02 02:00:00 -0800" endDate="2026-03-02 02:00:00 -0800" value="49"/>
          <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="COROS" unit="ms" startDate="2026-03-02 02:00:00 -0800" endDate="2026-03-02 02:00:00 -0800" value="61"/>
          <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="COROS" startDate="not a date" endDate="2026-03-02 06:30:00 -0800" value="HKCategoryValueSleepAnalysisAsleepUnspecified"/>
+         <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="40" sourceName="COROS" startDate="2026-03-01 19:30:00 -0800" endDate="2026-03-01 20:10:00 -0800">
+         </Workout>
          <Record unclosed
         """
         let result = try HealthExportParser.parse(data: Data(broken.utf8))
@@ -79,6 +81,7 @@ final class ImportAndEstimationTests: XCTestCase {
         XCTAssertEqual(result.sleepSamples.first?.duration, 7.5 * 3600)
         XCTAssertEqual(Set(result.metricSamples.map(\.kind)), [.heartRate, .heartRateVariability])
         XCTAssertEqual(result.unreadableRecords, 1)
+        XCTAssertEqual(result.workouts.map(\.activity), ["Running"])
     }
 
     func testAttributeReader() {

@@ -65,4 +65,17 @@ enum NotificationScheduler {
         }
         return true
     }
+
+    /// A one-off time-sensitive notification (fallback when AlarmKit isn't allowed).
+    static func notify(at date: Date, title: String, body: String) async {
+        let center = UNUserNotificationCenter.current()
+        if await authorizationStatus() == .notDetermined { _ = await requestAuthorization() }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+        try? await center.add(UNNotificationRequest(identifier: "sleep.smartalarm.\(date.timeIntervalSince1970)", content: content, trigger: trigger))
+    }
 }

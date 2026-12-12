@@ -27,7 +27,7 @@ final class AppIntegrationTests: XCTestCase {
     }
 
     func testReadTypesIncludeAllMetrics() {
-        XCTAssertEqual(HealthKitMapping.readTypes.count, 1 + MetricKind.allCases.count)
+        XCTAssertEqual(HealthKitMapping.readTypes.count, 2 + MetricKind.allCases.count)
     }
 
     func testMissingEntitlementIsRecognised() {

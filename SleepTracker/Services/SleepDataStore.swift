@@ -25,6 +25,13 @@ final class SleepDataStore {
     /// All sleep sources seen in the active mode, for the source picker.
     private(set) var availableSources: [SourceInfo] = []
     private(set) var storedCounts: (sleep: Int, metrics: Int, sessions: Int) = (0, 0, 0)
+    /// Habit tags per night: what the user logged plus automatic workout tags.
+    private(set) var tagsByNight: [NightID: Set<String>] = [:]
+    /// Only the tags the user logged (editable).
+    private(set) var manualTags: [NightID: Set<String>] = [:]
+    private(set) var correlations: [HabitCorrelation] = []
+    /// Sound monitored by the iPhone, per night (any mode).
+    private(set) var soundReports: [NightID: SoundReport] = [:]
 
     let preferences: AppPreferences
     let sampleStore: SampleStore
@@ -67,15 +74,39 @@ final class SleepDataStore {
             let schedule = self.schedule
             let today = Date()
 
-            let (records, insights) = await Task.detached(priority: .userInitiated) {
+            let manual = try await sampleStore.tagLogs()
+            let workouts = try await sampleStore.allWorkouts()
+            let sessions = try await sampleStore.sessions()
+            let tags = preferences.allTags
+            var combined = manual
+            for w in workouts {
+                let auto = w.tags(calendar: configuration.calendar)
+                combined[auto.night, default: []].formUnion(auto.tags)
+            }
+            let tagsByNight = combined
+
+            let (records, insights, correlations, sounds) = await Task.detached(priority: .userInitiated) {
                 let records = SleepHistoryBuilder(configuration: configuration)
                     .build(sleepSamples: modeSleep, metricSamples: modeMetrics, schedule: schedule)
                 let insights = InsightEngine(calendar: configuration.calendar)
                     .insights(records: records, schedule: schedule, today: today)
-                return (records, insights)
+                let correlations = HabitCorrelationEngine(calendar: configuration.calendar)
+                    .correlations(records: records, tagsByNight: tagsByNight, tags: tags)
+                var sounds: [NightID: SoundReport] = [:]
+                for session in sessions {
+                    guard let report = SoundReport.make(epochs: session.epochs) else { continue }
+                    let mid = report.window.start.addingTimeInterval(report.window.duration / 2)
+                    let id = NightID.containing(mid, calendar: configuration.calendar)
+                    if (sounds[id]?.window.duration ?? 0) < report.window.duration { sounds[id] = report }
+                }
+                return (records, insights, correlations, sounds)
             }.value
             self.records = records
             self.insights = insights
+            self.correlations = correlations
+            self.soundReports = sounds
+            self.manualTags = manual
+            self.tagsByNight = tagsByNight
             loadState = .loaded
         } catch {
             loadState = .failed(error.localizedDescription)
@@ -137,6 +168,14 @@ final class SleepDataStore {
                 if index % 20 == 19 { SyncState.metricNightsFetched = fetched }
             }
             SyncState.metricNightsFetched = fetched
+
+            syncMessage = "Reading workouts…"
+            let workoutStart = SyncState.workoutsSyncedUntil?.addingTimeInterval(-2 * 86_400)
+                ?? calendar.date(byAdding: .day, value: -400, to: .now) ?? .now
+            if let workouts = try? await health.workouts(in: DateInterval(start: workoutStart, end: .now)) {
+                try await sampleStore.upsert(workouts: workouts)
+                SyncState.workoutsSyncedUntil = .now
+            }
             SyncState.lastSync = .now
             lastSync = .now
             syncMessage = changes.added.isEmpty && pending.isEmpty ? "Up to date" : "Synced \(changes.added.count) new sleep records"
@@ -151,7 +190,20 @@ final class SleepDataStore {
     func importHealthExport(_ result: HealthExportResult) async throws {
         try await sampleStore.upsert(sleep: result.sleepSamples)
         try await sampleStore.upsert(metrics: result.metricSamples)
+        try await sampleStore.upsert(workouts: result.workouts)
         await reload()
+    }
+
+    // MARK: Tags
+
+    func setTags(_ tags: Set<String>, for night: NightID) async {
+        try? await sampleStore.setTags(tags, for: night)
+        await reload()
+    }
+
+    /// The night a tag logged now belongs to: tonight's sleep (tomorrow's wake day) after noon, otherwise last night.
+    var currentTaggingNight: NightID {
+        NightID.containing(.now, calendar: calendar)
     }
 
     // MARK: Schedule

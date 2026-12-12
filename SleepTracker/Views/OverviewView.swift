@@ -36,10 +36,8 @@ struct OverviewView: View {
             .navigationTitle("Overview")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ModeBadge() }
-                if preferences.dataMode == .iPhoneOnly {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showingRecorderSetup = true } label: { Label("Start Sleep Session", systemImage: "bed.double.circle.fill") }
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingRecorderSetup = true } label: { Label("Start Sleep Session", systemImage: "bed.double.circle.fill") }
                 }
             }
             .refreshable { await refresh() }
@@ -77,8 +75,15 @@ struct OverviewView: View {
             }
         }
 
+        if let sound = store.soundReports[record.id] {
+            SoundCard(report: sound, night: record.night)
+        }
+
         AdherenceCard()
         WeeklyAverageCard()
+        HabitTagsCard(night: store.currentTaggingNight,
+                      title: store.currentTaggingNight == record.id ? "Last night's tags" : "Tonight's tags",
+                      subtitle: "Log anything that might affect your sleep.")
 
         if !store.insights.isEmpty {
             VStack(alignment: .leading, spacing: 10) {

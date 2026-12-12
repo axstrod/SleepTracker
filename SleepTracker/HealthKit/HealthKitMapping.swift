@@ -29,7 +29,7 @@ enum HealthKitMapping {
     }
 
     static var readTypes: Set<HKObjectType> {
-        var types: Set<HKObjectType> = [sleepType]
+        var types: Set<HKObjectType> = [sleepType, HKWorkoutType.workoutType()]
         for kind in MetricKind.allCases { types.insert(quantityType(for: kind)) }
         return types
     }
@@ -65,5 +65,10 @@ enum HealthKitMapping {
         var value = sample.quantity.doubleValue(for: unit(for: kind))
         if kind == .oxygenSaturation { value *= 100 }
         return MetricSample(id: sample.uuid.uuidString, kind: kind, start: sample.startDate, end: sample.endDate, value: value, source: source(of: sample))
+    }
+
+    static func workout(from w: HKWorkout) -> WorkoutRecord {
+        WorkoutRecord(id: w.uuid.uuidString, start: w.startDate, end: w.endDate,
+                      activity: String(describing: w.workoutActivityType.rawValue), sourceName: w.sourceRevision.source.name)
     }
 }

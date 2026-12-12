@@ -7,7 +7,11 @@ import Foundation
 @MainActor
 final class SoundLevelMonitor {
     private let engine = AVAudioEngine()
+    private let recognizer = SoundRecognizer()
     private var interruptionObserver: NSObjectProtocol?
+    private var accumulator: MotionAccumulator?
+    /// True when snoring/cough recognition is running alongside the loudness measurement.
+    private(set) var recognitionRunning = false
 
     static func requestPermission() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
@@ -17,14 +21,17 @@ final class SoundLevelMonitor {
         AVAudioApplication.shared.recordPermission == .granted
     }
 
-    func start(accumulator: MotionAccumulator) throws {
+    func start(accumulator: MotionAccumulator, recognizeSounds: Bool) throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .measurement, options: [])
         try session.setActive(true)
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 4096, format: format, block: Self.makeTap(accumulator))
+        self.accumulator = accumulator
+        recognitionRunning = recognizeSounds && recognizer.start(format: format, accumulator: accumulator)
+        input.installTap(onBus: 0, bufferSize: 8192, format: format,
+                         block: Self.makeTap(accumulator, recognizer: recognitionRunning ? recognizer : nil))
         engine.prepare()
         try engine.start()
 
@@ -45,14 +52,17 @@ final class SoundLevelMonitor {
     func stop() {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        if recognitionRunning, let accumulator { recognizer.stop(accumulator: accumulator) }
+        recognitionRunning = false
         if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
         interruptionObserver = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     /// Built outside the main actor: the tap runs on an audio thread.
-    nonisolated private static func makeTap(_ accumulator: MotionAccumulator) -> AVAudioNodeTapBlock {
-        { buffer, _ in
+    nonisolated private static func makeTap(_ accumulator: MotionAccumulator, recognizer: SoundRecognizer?) -> AVAudioNodeTapBlock {
+        { buffer, when in
+            recognizer?.feed(buffer, at: when.sampleTime)
             guard let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             guard count > 0 else { return }

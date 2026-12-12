@@ -14,13 +14,25 @@ public struct MotionEpoch: Codable, Sendable, Hashable {
     /// Peak sound level in the epoch, in dBFS, when microphone monitoring was on.
     public var soundPeak: Double?
 
-    public init(start: Date, meanActivity: Double, peakActivity: Double, sampleCount: Int, soundLevel: Double? = nil, soundPeak: Double? = nil) {
+    /// Seconds of the epoch classified as snoring by on-device sound recognition (nil when not analysed).
+    public var snoreSeconds: Double?
+    /// Coughs detected in the epoch (nil when not analysed).
+    public var coughCount: Int?
+
+    public init(start: Date, meanActivity: Double, peakActivity: Double, sampleCount: Int, soundLevel: Double? = nil, soundPeak: Double? = nil, snoreSeconds: Double? = nil, coughCount: Int? = nil) {
         self.start = start
         self.meanActivity = meanActivity
         self.peakActivity = peakActivity
         self.sampleCount = sampleCount
         self.soundLevel = soundLevel
         self.soundPeak = soundPeak
+        self.snoreSeconds = snoreSeconds
+        self.coughCount = coughCount
+    }
+
+    /// True when this epoch shows movement above `threshold` (see `MotionSleepEstimator.activityThreshold`).
+    public func isActive(threshold: Double, peakThreshold: Double = 0.05) -> Bool {
+        sampleCount > 0 && (meanActivity > threshold || peakActivity > peakThreshold)
     }
 }
 

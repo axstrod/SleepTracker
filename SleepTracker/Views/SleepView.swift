@@ -23,6 +23,10 @@ struct SleepView: View {
                             SleepStageBreakdown(night: record.night, selectedStage: $selectedStage)
                         }
                         SleepDurationCard(record: record)
+                        if let sound = store.soundReports[record.id] {
+                            SoundCard(report: sound, night: record.night)
+                        }
+                        HabitTagsCard(night: record.id)
                         NightDetailsCard(record: record)
                         SegmentListCard(night: record.night)
                     } else {

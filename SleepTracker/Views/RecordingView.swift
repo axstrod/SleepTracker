@@ -1,3 +1,4 @@
+import SleepKit
 import SwiftUI
 
 /// Explains how iPhone-only recording works before starting it.
@@ -17,8 +18,20 @@ struct RecordingSetupView: View {
                 }
                 Section {
                     Toggle("Monitor room sound", isOn: $preferences.microphoneMonitoring)
+                    if preferences.microphoneMonitoring {
+                        Toggle("Detect snoring and coughs", isOn: $preferences.recognizeSounds)
+                    }
                 } footer: {
-                    Text("With sound monitoring on, iOS lets the app keep running after you lock the screen; you'll see the microphone indicator. Only loudness is measured, on the device. Audio is never recorded, saved or sent.")
+                    Text("With sound monitoring on, iOS lets the app keep running after you lock the screen; you'll see the microphone indicator. Loudness, and optionally snoring and coughs, are detected on this iPhone by Apple's built-in sound recognition. Audio is never recorded, saved or sent.")
+                }
+                Section {
+                    Toggle("Smart alarm", isOn: $preferences.smartAlarmEnabled)
+                    if preferences.smartAlarmEnabled {
+                        DatePicker("Wake up by", selection: smartEnd, displayedComponents: .hourAndMinute)
+                        Stepper("Window: \(preferences.smartAlarmWindowMinutes) min", value: $preferences.smartAlarmWindowMinutes, in: 10...60, step: 5)
+                    }
+                } footer: {
+                    Text("Rings the first time the phone senses you moving inside the window, which usually means lighter sleep, and at the end of the window at the latest. A backup alarm is set right away, so you're woken even if iOS stops the app. Works best with sound monitoring on so the app keeps running.")
                 }
                 Section {
                     Text("This mode estimates when you were asleep from how much the bed moved. It can't detect REM, Core or Deep sleep or measure heart rate, and it's less accurate than a watch. Results are labelled as estimates.")
@@ -28,7 +41,11 @@ struct RecordingSetupView: View {
                 Section {
                     Button("Start Sleep Session") {
                         Task {
-                            await recorder.start(useMicrophone: preferences.microphoneMonitoring)
+                            await recorder.start(
+                                useMicrophone: preferences.microphoneMonitoring,
+                                recognizeSounds: preferences.microphoneMonitoring && preferences.recognizeSounds,
+                                smartAlarm: preferences.smartAlarmEnabled ? smartAlarmPolicy() : nil
+                            )
                             if recorder.isRecording { dismiss() }
                         }
                     }
@@ -39,6 +56,25 @@ struct RecordingSetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+    }
+}
+
+extension RecordingSetupView {
+    var smartEnd: Binding<Date> {
+        Binding {
+            Calendar.current.date(bySettingHour: preferences.smartAlarmEndMinutes / 60, minute: preferences.smartAlarmEndMinutes % 60, second: 0, of: .now) ?? .now
+        } set: { date in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+            preferences.smartAlarmEndMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 0)
+        }
+    }
+
+    /// The next occurrence of the chosen wake-up time.
+    func smartAlarmPolicy() -> SmartAlarmPolicy {
+        let cal = Calendar.current
+        var end = cal.date(bySettingHour: preferences.smartAlarmEndMinutes / 60, minute: preferences.smartAlarmEndMinutes % 60, second: 0, of: .now) ?? .now
+        if end <= .now { end = cal.date(byAdding: .day, value: 1, to: end) ?? end }
+        return SmartAlarmPolicy(windowEnd: end, windowLength: TimeInterval(preferences.smartAlarmWindowMinutes * 60))
     }
 }
 
@@ -64,6 +100,8 @@ struct RecordingView: View {
                         Text("Sound level: \(Int(level)) dBFS")
                     }
                     Text("\(recorder.epochsRecorded) readings saved")
+                    if recorder.snoringDetection { Text("Snoring detection on") }
+                    if let status = recorder.smartAlarmStatus { Text(status) }
                 }
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.4))

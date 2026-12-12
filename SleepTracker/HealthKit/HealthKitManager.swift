@@ -101,6 +101,16 @@ final class HealthKitManager: @unchecked Sendable {
         return all
     }
 
+    /// Workouts that ended inside the interval (for automatic habit tags).
+    func workouts(in interval: DateInterval) async throws -> [WorkoutRecord] {
+        let predicate = HKQuery.predicateForSamples(withStart: interval.start, end: interval.end, options: [])
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.workout(predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate)]
+        )
+        return try await descriptor.result(for: store).map(HealthKitMapping.workout(from:))
+    }
+
     // MARK: Updates
 
     /// Asks HealthKit to wake the app when new sleep records arrive. Needs the background-delivery

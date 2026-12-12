@@ -27,6 +27,13 @@ final class SleepSessionRecorder {
     private(set) var errorMessage: String?
     /// Sessions that ended without being stopped (app killed, phone restarted).
     private(set) var interruptedSessions: [RecordingSessionSnapshot] = []
+    /// The smart alarm for the current session, if one was set.
+    private(set) var smartAlarm: SmartAlarmPolicy?
+    private(set) var smartAlarmStatus: String?
+    private(set) var snoringDetection = false
+    private var backupAlarmID: UUID?
+    private var smartAlarmFired = false
+    private var sessionEpochs: [MotionEpoch] = []
 
     private let motion = CMMotionManager()
     private let motionQueue = OperationQueue()
@@ -48,7 +55,7 @@ final class SleepSessionRecorder {
 
     // MARK: Start / stop
 
-    func start(useMicrophone: Bool) async {
+    func start(useMicrophone: Bool, recognizeSounds: Bool = false, smartAlarm: SmartAlarmPolicy? = nil) async {
         guard !isRecording else { return }
         errorMessage = nil
         guard motion.isDeviceMotionAvailable else {
@@ -67,12 +74,21 @@ final class SleepSessionRecorder {
         accumulator = MotionAccumulator()
         epochStart = now
         epochsRecorded = 0
+        sessionEpochs = []
+        smartAlarmFired = false
+        snoringDetection = false
         motion.deviceMotionUpdateInterval = 0.1
         motion.startDeviceMotionUpdates(to: motionQueue, withHandler: Self.makeMotionHandler(accumulator))
 
         if useMicrophone {
             if await SoundLevelMonitor.requestPermission() {
-                do { try sound.start(accumulator: accumulator) } catch {
+                do {
+                    try sound.start(accumulator: accumulator, recognizeSounds: recognizeSounds)
+                    snoringDetection = sound.recognitionRunning
+                    if recognizeSounds && !snoringDetection {
+                        errorMessage = "Snoring detection isn't available on this iPhone. Loudness is still measured."
+                    }
+                } catch {
                     errorMessage = "Microphone unavailable (\(error.localizedDescription)). Keep the app open on screen."
                 }
             } else {
@@ -81,6 +97,7 @@ final class SleepSessionRecorder {
         }
         UIApplication.shared.isIdleTimerDisabled = true
         state = .recording(id: id, start: now)
+        await armSmartAlarm(smartAlarm)
         scheduleEpochs(sessionID: id)
     }
 
@@ -93,6 +110,7 @@ final class SleepSessionRecorder {
         motion.stopDeviceMotionUpdates()
         sound.stop()
         UIApplication.shared.isIdleTimerDisabled = false
+        disarmSmartAlarm()
         await finalize(sessionID: id, start: start, end: Date(), state: .finished)
         state = .idle
     }
@@ -104,6 +122,7 @@ final class SleepSessionRecorder {
         motion.stopDeviceMotionUpdates()
         sound.stop()
         UIApplication.shared.isIdleTimerDisabled = false
+        disarmSmartAlarm()
         try? await store.sampleStore.deleteSession(id: id)
         state = .idle
     }
@@ -175,7 +194,48 @@ final class SleepSessionRecorder {
             lastSoundLevel = last.soundLevel
         }
         epochsRecorded += produced.count
+        sessionEpochs.append(contentsOf: produced)
         try? await store.sampleStore.appendEpochs(produced, toSession: sessionID)
+        await checkSmartAlarm()
+    }
+
+    // MARK: Smart alarm
+
+    /// Sets a backup alarm at the end of the window right away, so it rings even if iOS stops the app.
+    private func armSmartAlarm(_ policy: SmartAlarmPolicy?) async {
+        smartAlarm = policy
+        smartAlarmStatus = nil
+        guard let policy else { return }
+        if let id = await WakeAlarmScheduler.scheduleOneOff(at: policy.windowEnd) {
+            backupAlarmID = id
+            smartAlarmStatus = "Smart alarm between \(Fmt.time(policy.windowStart)) and \(Fmt.time(policy.windowEnd))"
+        } else {
+            await NotificationScheduler.notify(at: policy.windowEnd, title: "Time to wake up", body: "End of your wake-up window.")
+            smartAlarmStatus = "Alarms aren't allowed, so a notification will be used at \(Fmt.time(policy.windowEnd)). Allow alarms in Settings for a real alarm."
+        }
+    }
+
+    private func checkSmartAlarm() async {
+        guard let policy = smartAlarm, !smartAlarmFired else { return }
+        switch policy.decide(now: Date(), epochs: sessionEpochs) {
+        case .wait, .wakeAtWindowEnd:
+            // At the window end the backup alarm (or notification) is already scheduled.
+            return
+        case .wakeOnMovement:
+            smartAlarmFired = true
+            if let backupAlarmID { WakeAlarmScheduler.cancel(backupAlarmID) }
+            backupAlarmID = nil
+            if await WakeAlarmScheduler.scheduleOneOff(at: Date().addingTimeInterval(2)) == nil {
+                await NotificationScheduler.notify(at: Date().addingTimeInterval(2), title: "Good morning", body: "You're stirring inside your wake-up window.")
+            }
+            smartAlarmStatus = "Woke you at \(Fmt.time(Date())) when movement was detected"
+        }
+    }
+
+    private func disarmSmartAlarm() {
+        if let backupAlarmID { WakeAlarmScheduler.cancel(backupAlarmID) }
+        backupAlarmID = nil
+        smartAlarm = nil
     }
 
     /// Built outside the main actor: Core Motion calls it on `motionQueue`.
