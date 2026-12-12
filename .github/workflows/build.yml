@@ -66,14 +66,19 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tee build.log | grep -E "error:|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+          echo "Compiler warnings:"; grep -E "\.swift:[0-9]+:[0-9]+: warning:" build.log | sed "s|$PWD/||" | sort -u || true
 
       - name: Package .ipa
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SleepTracker.app Payload/
           # Ad-hoc signature that carries the entitlements, so re-signing tools can see them.
-          codesign --force --sign - --entitlements SleepTracker/Resources/SleepTracker.entitlements Payload/SleepTracker.app
-          codesign -d --entitlements :- Payload/SleepTracker.app || true
+          plutil -lint SleepTracker/Resources/SleepTracker.entitlements
+          codesign --force --sign - --generate-entitlement-der \
+            --entitlements SleepTracker/Resources/SleepTracker.entitlements Payload/SleepTracker.app
+          codesign -d --entitlements - --xml Payload/SleepTracker.app > entitlements.xml
+          cat entitlements.xml; echo
+          grep -q "com.apple.developer.healthkit" entitlements.xml
           zip -qry SleepTracker.ipa Payload
           ls -lh SleepTracker.ipa
 
