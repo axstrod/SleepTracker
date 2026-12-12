@@ -74,10 +74,10 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/SleepTracker.app Payload/
           # Ad-hoc signature that carries the entitlements, so re-signing tools can see them.
           plutil -lint SleepTracker/Resources/SleepTracker.entitlements
-          codesign --force --sign - --generate-entitlement-der \
-            --entitlements SleepTracker/Resources/SleepTracker.entitlements Payload/SleepTracker.app
-          codesign -d --entitlements - --xml Payload/SleepTracker.app > entitlements.xml
-          cat entitlements.xml; echo
+          brew install ldid
+          ldid -SSleepTracker/Resources/SleepTracker.entitlements Payload/SleepTracker.app/SleepTracker
+          ldid -e Payload/SleepTracker.app/SleepTracker > entitlements.xml
+          cat entitlements.xml
           grep -q "com.apple.developer.healthkit" entitlements.xml
           zip -qry SleepTracker.ipa Payload
           ls -lh SleepTracker.ipa
