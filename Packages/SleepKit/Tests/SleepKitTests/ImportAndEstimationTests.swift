@@ -50,6 +50,44 @@ final class ImportAndEstimationTests: XCTestCase {
         XCTAssertEqual(night.primarySource.name, "John's Apple Watch")
     }
 
+    func testDiagnostics() throws {
+        let result = try HealthExportParser.parse(data: Data(xml.utf8), since: TestData.date(2026, 1, 1, 0))
+        XCTAssertEqual(result.sleepRecordsInFile, 6)
+        XCTAssertEqual(result.sleepSources["John's Apple Watch"], 5)
+        XCTAssertEqual(result.sleepSources["John's iPhone"], 1)
+        XCTAssertEqual(result.newestSleepRecord, TestData.date(2026, 3, 2, 7))
+        XCTAssertEqual(result.unreadableRecords, 0)
+    }
+
+    /// Real exports often contain a broken DTD and duplicated attributes, which stop strict XML parsers.
+    func testToleratesMalformedExport() throws {
+        let broken = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE HealthData [
+        <!ATTLIST ExportDate value CDATA #REQUIRED
+        ]>
+        <HealthData locale="en_US">
+         <Me HKCharacteristicTypeIdentifierDateOfBirth="" HKCharacteristicTypeIdentifierDateOfBirth=""/>
+         <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="COROS" sourceVersion="3.9" startDate="2026-03-01 23:00:00 -0800" startDate="2026-03-01 23:00:00 -0800" endDate="2026-03-02 06:30:00 -0800" value="HKCategoryValueSleepAnalysisAsleepUnspecified"/>
+         <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="COROS" unit="count/min" startDate="2026-03-02 02:00:00 -0800" endDate="2026-03-02 02:00:00 -0800" value="49"/>
+         <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="COROS" unit="ms" startDate="2026-03-02 02:00:00 -0800" endDate="2026-03-02 02:00:00 -0800" value="61"/>
+         <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="COROS" startDate="not a date" endDate="2026-03-02 06:30:00 -0800" value="HKCategoryValueSleepAnalysisAsleepUnspecified"/>
+         <Record unclosed
+        """
+        let result = try HealthExportParser.parse(data: Data(broken.utf8))
+        XCTAssertEqual(result.sleepSamples.count, 1)
+        XCTAssertEqual(result.sleepSamples.first?.duration, 7.5 * 3600)
+        XCTAssertEqual(Set(result.metricSamples.map(\.kind)), [.heartRate, .heartRateVariability])
+        XCTAssertEqual(result.unreadableRecords, 1)
+    }
+
+    func testAttributeReader() {
+        let a = HealthExportParser.attributes(in: #"<Record type="X" sourceName="Tom &amp; Jerry&apos;s Watch" value="1" value="2"/>"#)
+        XCTAssertEqual(a["sourceName"], "Tom & Jerry's Watch")
+        XCTAssertEqual(a["value"], "1")
+        XCTAssertEqual(a["type"], "X")
+    }
+
     func testRejectsNonHealthFiles() {
         XCTAssertThrowsError(try HealthExportParser.parse(data: Data("<html><body/></html>".utf8)))
     }
