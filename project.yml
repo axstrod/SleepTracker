@@ -1,0 +1,68 @@
+name: SleepTracker
+options:
+  bundleIdPrefix: io.github.axstrod
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  SleepKit:
+    path: Packages/SleepKit
+targets:
+  SleepTracker:
+    type: application
+    platform: iOS
+    sources:
+      - path: SleepTracker
+    dependencies:
+      - package: SleepKit
+    entitlements:
+      path: SleepTracker/Resources/SleepTracker.entitlements
+    info:
+      path: SleepTracker/Resources/Info.plist
+      properties:
+        NSAlarmKitUsageDescription: "Lets Sleep Tracker ring your wake-up alarm at the times in your sleep schedule."
+        UIBackgroundModes: [audio]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.axstrod.sleeptracker
+        PRODUCT_NAME: SleepTracker
+        INFOPLIST_KEY_CFBundleDisplayName: Sleep Tracker
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "Sleep Tracker reads your sleep, heart rate, respiratory rate, wrist temperature, blood oxygen and HRV from Apple Health to show your nightly sleep analysis. Data stays on this iPhone."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Optional: measures how loud your room is during a sleep session. Only loudness levels are calculated on this iPhone; audio is never recorded or saved."
+        INFOPLIST_KEY_NSMotionUsageDescription: "Measures bed movement during an iPhone sleep session to estimate when you were asleep."
+        CODE_SIGN_STYLE: Automatic
+  SleepTrackerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SleepTrackerTests
+    dependencies:
+      - target: SleepTracker
+      - package: SleepKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.axstrod.sleeptracker.tests
+schemes:
+  SleepTracker:
+    build:
+      targets:
+        SleepTracker: all
+        SleepTrackerTests: [test]
+    test:
+      targets:
+        - SleepTrackerTests

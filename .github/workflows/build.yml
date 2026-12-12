@@ -1,0 +1,94 @@
+name: Build and test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Unit tests (SleepKit calculations)
+        run: swift test --package-path Packages/SleepKit
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          runtimes = sorted((k for k in data if "iOS" in k), reverse=True)
+          for r in runtimes:
+              for d in data[r]:
+                  if d["name"].startswith("iPhone") and "Pro Max" not in d["name"]:
+                      print(d["udid"]); sys.exit()
+          ')
+          echo "Using simulator $ID"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+      - name: App tests (simulator)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project SleepTracker.xcodeproj -scheme SleepTracker \
+            -destination "id=${{ steps.sim.outputs.id }}" \
+            CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E "error:|warning: .*Sendable|Test Case .*(passed|failed)|Executed|\*\* TEST" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+
+      - name: Build for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project SleepTracker.xcodeproj -scheme SleepTracker \
+            -configuration Release -sdk iphoneos -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tee build.log | grep -E "error:|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SleepTracker.app Payload/
+          # Ad-hoc signature that carries the entitlements, so re-signing tools can see them.
+          codesign --force --sign - --entitlements SleepTracker/Resources/SleepTracker.entitlements Payload/SleepTracker.app
+          codesign -d --entitlements :- Payload/SleepTracker.app || true
+          zip -qry SleepTracker.ipa Payload
+          ls -lh SleepTracker.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SleepTracker-ipa
+          path: SleepTracker.ipa
+
+      - name: Publish "latest" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest SleepTracker.ipa \
+            --title "Latest build ($(git rev-parse --short HEAD))" \
+            --notes "Unsigned build of ${GITHUB_SHA}. Install with Sideloadly using your Apple ID. Apps signed with a free Apple ID expire after 7 days; re-install over the top to keep your data." \
+            --prerelease
